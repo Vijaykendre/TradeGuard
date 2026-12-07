@@ -187,31 +187,76 @@ app.use(bodyParser.json());
 //   res.send("Done!");
 // });
 
-app.get("/allHoldings", async (req, res) => {
-  let allHoldings = await HoldingsModel.find({});
-  res.json(allHoldings);
+// Wrap async route handlers so rejected promises reach the error handler
+// instead of becoming unhandled rejections that crash the process.
+const asyncHandler = (handler) => (req, res, next) =>
+  Promise.resolve(handler(req, res, next)).catch(next);
+
+app.get("/", (req, res) => {
+  res.send("Zerodha backend is running.");
 });
 
-app.get("/allPositions", async (req, res) => {
-  let allPositions = await PositionsModel.find({});
-  res.json(allPositions);
+app.get(
+  "/allHoldings",
+  asyncHandler(async (req, res) => {
+    const allHoldings = await HoldingsModel.find({});
+    res.json(allHoldings);
+  })
+);
+
+app.get(
+  "/allPositions",
+  asyncHandler(async (req, res) => {
+    const allPositions = await PositionsModel.find({});
+    res.json(allPositions);
+  })
+);
+
+app.post(
+  "/newOrder",
+  asyncHandler(async (req, res) => {
+    const { name, qty, price, mode } = req.body;
+
+    if (!name || !mode || Number(qty) <= 0 || Number(price) <= 0) {
+      return res.status(400).json({
+        error: "name, mode, a positive qty and a positive price are required.",
+      });
+    }
+
+    const newOrder = await OrdersModel.create({
+      name,
+      qty: Number(qty),
+      price: Number(price),
+      mode,
+    });
+
+    res.status(201).json({ message: "Order saved!", order: newOrder });
+  })
+);
+
+// Central error handler (must be registered after all routes).
+app.use((err, req, res, next) => {
+  console.error("Request failed:", err.message);
+  res.status(500).json({ error: "Something went wrong on the server." });
 });
 
-app.post("/newOrder", async (req, res) => {
-  let newOrder = new OrdersModel({
-    name: req.body.name,
-    qty: req.body.qty,
-    price: req.body.price,
-    mode: req.body.mode,
-  });
+const startServer = async () => {
+  if (!uri) {
+    console.error("MONGO_URL is missing. Add it to backend/.env before starting.");
+    process.exit(1);
+  }
 
-  newOrder.save();
+  try {
+    await mongoose.connect(uri);
+    console.log("DB connected!");
 
-  res.send("Order saved!");
-});
+    app.listen(PORT, () => {
+      console.log(`App started on port ${PORT}!`);
+    });
+  } catch (error) {
+    console.error("Could not connect to MongoDB:", error.message);
+    process.exit(1);
+  }
+};
 
-app.listen(PORT, () => {
-  console.log("App started!");
-  mongoose.connect(uri);
-  console.log("DB started!");
-});
+startServer();
