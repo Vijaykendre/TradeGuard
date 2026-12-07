@@ -1,5 +1,4 @@
-import React, { useState } from "react";
-import { Link } from "react-router-dom";
+import React, { useContext, useState } from "react";
 
 import axios from "axios";
 
@@ -8,26 +7,56 @@ import GeneralContext from "./GeneralContext";
 import "./BuyActionWindow.css";
 
 const BuyActionWindow = ({ uid }) => {
+  const { closeBuyWindow } = useContext(GeneralContext);
   const [stockQuantity, setStockQuantity] = useState(1);
   const [stockPrice, setStockPrice] = useState(0.0);
+  const [error, setError] = useState("");
 
-  const handleBuyClick = () => {
-    axios.post("http://localhost:3002/newOrder", {
-      name: uid,
-      qty: stockQuantity,
-      price: stockPrice,
-      mode: "BUY",
-    });
+  const handleBuyClick = async () => {
+    setError("");
 
-    GeneralContext.closeBuyWindow();
-  };
+    if (!uid) {
+      setError("No instrument selected.");
+      return;
+    }
 
-  const handleCancelClick = () => {
-    GeneralContext.closeBuyWindow();
+    if (Number(stockQuantity) <= 0 || Number(stockPrice) <= 0) {
+      setError("Quantity and price must be greater than zero.");
+      return;
+    }
+
+    try {
+      await axios.post("http://localhost:3002/newOrder", {
+        name: uid,
+        qty: Number(stockQuantity),
+        price: Number(stockPrice),
+        mode: "BUY",
+      });
+
+      closeBuyWindow();
+    } catch (err) {
+      setError(
+        "Could not place the order. Make sure the backend is running on port 3002."
+      );
+    }
   };
 
   return (
     <div className="container" id="buy-window" draggable="true">
+      <div className="header">
+        <h3>
+          {uid} <span>NSE</span>
+        </h3>
+        <div className="market-options">
+          <label>
+            <input type="radio" name="market" defaultChecked /> Market
+          </label>
+          <label>
+            <input type="radio" name="market" /> Limit
+          </label>
+        </div>
+      </div>
+
       <div className="regular-order">
         <div className="inputs">
           <fieldset>
@@ -36,6 +65,7 @@ const BuyActionWindow = ({ uid }) => {
               type="number"
               name="qty"
               id="qty"
+              min="1"
               onChange={(e) => setStockQuantity(e.target.value)}
               value={stockQuantity}
             />
@@ -47,22 +77,28 @@ const BuyActionWindow = ({ uid }) => {
               name="price"
               id="price"
               step="0.05"
+              min="0"
               onChange={(e) => setStockPrice(e.target.value)}
               value={stockPrice}
             />
           </fieldset>
         </div>
+        {error && <p className="buy-error">{error}</p>}
       </div>
 
       <div className="buttons">
         <span>Margin required ₹140.65</span>
         <div>
-          <Link className="btn btn-blue" onClick={handleBuyClick}>
+          <button type="button" className="btn btn-blue" onClick={handleBuyClick}>
             Buy
-          </Link>
-          <Link to="" className="btn btn-grey" onClick={handleCancelClick}>
+          </button>
+          <button
+            type="button"
+            className="btn btn-grey"
+            onClick={closeBuyWindow}
+          >
             Cancel
-          </Link>
+          </button>
         </div>
       </div>
     </div>

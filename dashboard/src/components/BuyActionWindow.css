@@ -218,4 +218,16 @@
     background: #9b9b9b;
     color: #fff;
   }
-  
+
+  .buttons .btn {
+    border: none;
+    cursor: pointer;
+    font-family: inherit;
+    font-size: 0.8rem;
+  }
+
+  .buy-error {
+    color: #d9534f;
+    font-size: 0.8rem;
+    margin-top: 8px;
+  }
