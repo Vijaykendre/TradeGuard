@@ -842,5 +842,11 @@ hr {
   background-color: rgb(212, 212, 212);
 }
 
+.holdings-error {
+  color: rgb(223, 73, 73);
+  font-size: 0.9rem;
+  margin-bottom: 2%;
+}
+
 
 
