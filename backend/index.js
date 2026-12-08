@@ -4,19 +4,88 @@ const express = require("express");
 const mongoose = require("mongoose");
 const bodyParser = require("body-parser");
 const cors = require("cors");
+const passport = require("passport");
+const session = require("express-session");
+const { Strategy: LocalStrategy } = require("passport-local");
 
 const { HoldingsModel } = require("./model/HoldingsModel");
 
 const { PositionsModel } = require("./model/PositionsModel");
 const { OrdersModel } = require("./model/OrdersModel");
+const { UserModel } = require("./model/UserModel");
 
 const PORT = process.env.PORT || 3002;
 const uri = process.env.MONGO_URL;
 
 const app = express();
 
-app.use(cors());
+// The landing page (3000) and the dashboard (3001) both talk to this API with
+// cookies, so the allowed origins must be listed explicitly and credentials
+// must be enabled.
+const allowedOrigins = (
+  process.env.CORS_ORIGINS || "http://localhost:3000,http://localhost:3001"
+)
+  .split(",")
+  .map((origin) => origin.trim())
+  .filter(Boolean);
+
+app.use(cors({ origin: allowedOrigins, credentials: true }));
 app.use(bodyParser.json());
+
+app.set("trust proxy", 1);
+app.use(
+  session({
+    secret: process.env.SESSION_SECRET || "zerodha-clone-dev-secret",
+    resave: false,
+    saveUninitialized: false,
+    cookie: {
+      httpOnly: true,
+      sameSite: "lax",
+      secure: false,
+      maxAge: 7 * 24 * 60 * 60 * 1000,
+    },
+  })
+);
+
+// Email + password authentication backed by passport-local-mongoose.
+passport.use(
+  new LocalStrategy({ usernameField: "email" }, (email, password, done) => {
+    UserModel.findOne({ email: String(email || "").trim().toLowerCase() })
+      .then((user) => {
+        if (!user) {
+          return done(null, false, { message: "Invalid email or password." });
+        }
+
+        return user.authenticate(password, (err, authenticatedUser, error) => {
+          if (err) return done(err);
+          if (!authenticatedUser) {
+            return done(null, false, {
+              message:
+                error && error.message
+                  ? error.message
+                  : "Invalid email or password.",
+            });
+          }
+          return done(null, authenticatedUser);
+        });
+      })
+      .catch(done);
+  })
+);
+passport.serializeUser(UserModel.serializeUser());
+passport.deserializeUser(UserModel.deserializeUser());
+
+app.use(passport.initialize());
+app.use(passport.session());
+
+// Never send the password hash/salt to the browser.
+const publicUser = (user) => ({
+  id: user._id,
+  fullName: user.fullName,
+  email: user.email,
+  mobile: user.mobile,
+  createdAt: user.createdAt,
+});
 
 // app.get("/addHoldings", async (req, res) => {
 //   let tempHoldings = [
@@ -194,6 +263,106 @@ const asyncHandler = (handler) => (req, res, next) =>
 
 app.get("/", (req, res) => {
   res.send("Zerodha backend is running.");
+});
+
+app.post(
+  "/signup",
+  asyncHandler(async (req, res, next) => {
+    const { fullName, email, mobile, password } = req.body;
+    const cleanName = String(fullName || "").trim();
+    const cleanEmail = String(email || "").trim().toLowerCase();
+    const cleanMobile = String(mobile || "").trim();
+
+    if (!cleanName || !cleanEmail || !cleanMobile || !password) {
+      return res.status(400).json({
+        error: "fullName, email, mobile and password are required.",
+      });
+    }
+
+    if (!/^\S+@\S+\.\S+$/.test(cleanEmail)) {
+      return res.status(400).json({ error: "Enter a valid email address." });
+    }
+
+    if (!/^\d{10}$/.test(cleanMobile)) {
+      return res
+        .status(400)
+        .json({ error: "Mobile number must be exactly 10 digits." });
+    }
+
+    if (String(password).length < 8) {
+      return res
+        .status(400)
+        .json({ error: "Password must be at least 8 characters." });
+    }
+
+    if (await UserModel.exists({ email: cleanEmail })) {
+      return res
+        .status(409)
+        .json({ error: "An account with this email already exists." });
+    }
+
+    const user = new UserModel({
+      fullName: cleanName,
+      email: cleanEmail,
+      mobile: cleanMobile,
+    });
+
+    try {
+      await new Promise((resolve, reject) => {
+        UserModel.register(user, password, (err, registered) =>
+          err ? reject(err) : resolve(registered)
+        );
+      });
+    } catch (error) {
+      // Unique-index fallback if two signups race each other.
+      if (error.code === 11000 || error.name === "UserExistsError") {
+        return res
+          .status(409)
+          .json({ error: "An account with this email already exists." });
+      }
+      throw error;
+    }
+
+    req.login(user, (error) => {
+      if (error) return next(error);
+      res
+        .status(201)
+        .json({ message: "Account created!", user: publicUser(user) });
+    });
+  })
+);
+
+app.post("/login", (req, res, next) => {
+  passport.authenticate("local", (error, user, info) => {
+    if (error) return next(error);
+    if (!user) {
+      return res.status(401).json({
+        error: (info && info.message) || "Invalid email or password.",
+      });
+    }
+
+    req.login(user, (loginError) => {
+      if (loginError) return next(loginError);
+      res.json({ message: "Logged in!", user: publicUser(user) });
+    });
+  })(req, res, next);
+});
+
+app.get("/me", (req, res) => {
+  if (!req.user) {
+    return res.status(401).json({ error: "Not logged in." });
+  }
+  res.json({ user: publicUser(req.user) });
+});
+
+app.post("/logout", (req, res, next) => {
+  req.logout((error) => {
+    if (error) return next(error);
+    req.session.destroy(() => {
+      res.clearCookie("connect.sid");
+      res.json({ message: "Logged out." });
+    });
+  });
 });
 
 app.get(
