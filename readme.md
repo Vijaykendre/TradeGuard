@@ -60,6 +60,25 @@ npm install
 PORT=3001 npm start
 ```
 
+## Accounts (signup / login)
+
+The landing page (`/signup` and `/login`) saves accounts to the `users`
+collection through the backend. Passwords are hashed with
+`passport-local-mongoose` (no plain text is stored) and the API keeps a signed
+session cookie, so the dashboard can show the signed-in user in the top-right
+menu.
+
+| Method | Route     | Purpose                                                       |
+| ------ | --------- | ------------------------------------------------------------- |
+| POST   | `/signup` | Create an account: `fullName`, `email`, `mobile`, `password`   |
+| POST   | `/login`  | Start a session: `email`, `password`                           |
+| GET    | `/me`     | Return the currently signed-in user                            |
+| POST   | `/logout` | Destroy the session                                            |
+
+`backend/.env` also needs `SESSION_SECRET` (any long random string) and
+`CORS_ORIGINS` (defaults to `http://localhost:3000,http://localhost:3001`); see
+`backend/.env.example`.
+
 ## Fixes applied
 
 - Imported **Bootstrap 5** and **Font Awesome** — the whole landing page uses
@@ -80,6 +99,9 @@ PORT=3001 npm start
   and made the Holdings totals/P&L calculate from the fetched data.
 - Hardened the backend: awaited/validated order saves, added async error
   handling, and only start listening after MongoDB connects.
+- Added real authentication: `/signup` and `/login` now store users in MongoDB
+  with hashed passwords and a session cookie, and the dashboard shows the
+  signed-in user.
 
 ## Security note
 
