@@ -52,12 +52,21 @@ const run = async () => {
 
   await mongoose.connect(process.env.MONGO_URL);
 
-  if ((await HoldingsModel.countDocuments()) === 0) {
-    await HoldingsModel.insertMany(holdings);
-    console.log(`Seeded ${holdings.length} holdings.`);
-  } else {
-    console.log("Holdings already exist, skipping.");
-  }
+  // Upsert by name so the demo holdings are always present without creating
+  // duplicates, and so previously saved rows pick up new schema fields.
+  const holdingsResult = await HoldingsModel.bulkWrite(
+    holdings.map((holding) => ({
+      updateOne: {
+        filter: { name: holding.name },
+        update: { $set: holding },
+        upsert: true,
+      },
+    }))
+  );
+
+  console.log(
+    `Holdings seeded: ${holdingsResult.upsertedCount} added, ${holdingsResult.modifiedCount} updated.`
+  );
 
   if ((await PositionsModel.countDocuments()) === 0) {
     await PositionsModel.insertMany(positions);
