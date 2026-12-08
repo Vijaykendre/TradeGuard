@@ -1,4 +1,7 @@
 import React, { useState } from "react";
+import { Link } from "react-router-dom";
+
+const API_URL = process.env.REACT_APP_API_URL || "http://localhost:3002";
 
 const initialForm = {
   fullName: "",
@@ -9,17 +12,48 @@ const initialForm = {
 
 function Signup() {
   const [form, setForm] = useState(initialForm);
-  const [submittedName, setSubmittedName] = useState("");
+  const [status, setStatus] = useState({ type: "", message: "" });
+  const [submitting, setSubmitting] = useState(false);
 
   const handleChange = (event) => {
     const { name, value } = event.target;
     setForm((previous) => ({ ...previous, [name]: value }));
   };
 
-  const handleSubmit = (event) => {
+  const handleSubmit = async (event) => {
     event.preventDefault();
-    setSubmittedName(form.fullName);
-    setForm(initialForm);
+    setSubmitting(true);
+    setStatus({ type: "", message: "" });
+
+    try {
+      const response = await fetch(`${API_URL}/signup`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify(form),
+      });
+
+      const data = await response.json().catch(() => ({}));
+
+      if (!response.ok) {
+        throw new Error(data.error || "Could not create the account.");
+      }
+
+      setStatus({
+        type: "success",
+        message: `Welcome, ${data.user.fullName}! Your account is saved.`,
+      });
+      setForm(initialForm);
+    } catch (error) {
+      setStatus({
+        type: "danger",
+        message:
+          error.message ||
+          "Could not reach the server. Is the backend running on port 3002?",
+      });
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   return (
@@ -31,11 +65,18 @@ function Signup() {
             A single account to invest in stocks, mutual funds and more.
           </p>
 
-          {submittedName && (
-            <div className="alert alert-success" role="alert">
-              Thanks, {submittedName}! Your details look good. This
-              demo stores them only in the browser — connect an auth API to
-              complete the signup flow.
+          {status.message && (
+            <div className={`alert alert-${status.type}`} role="alert">
+              {status.message}
+              {status.type === "success" && (
+                <>
+                  {" "}
+                  <Link to="/login" className="alert-link">
+                    Log in now
+                  </Link>
+                  .
+                </>
+              )}
             </div>
           )}
 
@@ -106,10 +147,18 @@ function Signup() {
               </div>
             </div>
 
-            <button type="submit" className="btn btn-primary w-100">
-              Create account
+            <button
+              type="submit"
+              className="btn btn-primary w-100"
+              disabled={submitting}
+            >
+              {submitting ? "Creating account..." : "Create account"}
             </button>
           </form>
+
+          <p className="text-muted mt-3 mb-0">
+            Already have an account? <Link to="/login">Log in</Link>.
+          </p>
         </div>
       </div>
     </div>
