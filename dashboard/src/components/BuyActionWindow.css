@@ -231,3 +231,20 @@
     font-size: 0.8rem;
     margin-top: 8px;
   }
+
+  .buy-success {
+    color: #2e7d32;
+    font-size: 0.8rem;
+    margin-top: 8px;
+  }
+
+  .buy-hint {
+    color: #6b6b6b;
+    font-size: 0.8rem;
+    margin: 0;
+  }
+
+  .buttons .btn:disabled {
+    opacity: 0.6;
+    cursor: not-allowed;
+  }

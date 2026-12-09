@@ -1,6 +1,11 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useContext } from "react";
 import axios from "axios";
 import { VerticalGraph } from "./VerticalGraph";
+import GeneralContext from "./GeneralContext";
+
+const API_URL = process.env.REACT_APP_API_URL || "http://localhost:3002";
+const LOGIN_URL =
+  process.env.REACT_APP_LOGIN_URL || "http://localhost:3000/login";
 
 const formatMoney = (value) =>
   Number(value || 0).toLocaleString("en-IN", {
@@ -11,19 +16,24 @@ const formatMoney = (value) =>
 const Holdings = () => {
   const [allHoldings, setAllHoldings] = useState([]);
   const [error, setError] = useState("");
+  const { openSellWindow, refreshKey } = useContext(GeneralContext);
 
   useEffect(() => {
     axios
-      .get("http://localhost:3002/allHoldings")
+      .get(`${API_URL}/allHoldings`, { withCredentials: true })
       .then((res) => {
         setAllHoldings(res.data);
       })
-      .catch(() => {
+      .catch((err) => {
+        if (err.response?.status === 401) {
+          window.location.replace(LOGIN_URL);
+          return;
+        }
         setError(
-          "Could not load holdings. Make sure the backend is running on port 3002."
+          "Could not load your holdings. Make sure the backend is running on port 3002."
         );
       });
-  }, []);
+  }, [refreshKey]);
 
   const labels = allHoldings.map((subArray) => subArray["name"]);
 
@@ -57,6 +67,15 @@ const Holdings = () => {
 
       {error && <p className="holdings-error">{error}</p>}
 
+      {!error && allHoldings.length === 0 && (
+        <div className="holdings-empty">
+          <p>You do not own any stocks yet.</p>
+          <p className="text-muted">
+            Use the Buy button in the watchlist to make your first purchase.
+          </p>
+        </div>
+      )}
+
       <div className="order-table">
         <table>
           <thead>
@@ -69,6 +88,7 @@ const Holdings = () => {
               <th>P&L</th>
               <th>Net chg.</th>
               <th>Day chg.</th>
+              <th>Action</th>
             </tr>
           </thead>
 
@@ -91,6 +111,17 @@ const Holdings = () => {
                   </td>
                   <td className={profClass}>{stock.net}</td>
                   <td className={dayClass}>{stock.day}</td>
+                  <td>
+                    <button
+                      type="button"
+                      className="sell-btn"
+                      onClick={() =>
+                        openSellWindow(stock.name, stock.price, stock.qty)
+                      }
+                    >
+                      Sell
+                    </button>
+                  </td>
                 </tr>
               );
             })}
@@ -98,24 +129,28 @@ const Holdings = () => {
         </table>
       </div>
 
-      <div className="row">
-        <div className="col">
-          <h5>{formatMoney(totalInvestment)}</h5>
-          <p>Total investment</p>
-        </div>
-        <div className="col">
-          <h5>{formatMoney(currentValue)}</h5>
-          <p>Current value</p>
-        </div>
-        <div className="col">
-          <h5>
-            {formatMoney(profitLoss)} ({profitLossPercent >= 0 ? "+" : ""}
-            {profitLossPercent.toFixed(2)}%)
-          </h5>
-          <p>P&L</p>
-        </div>
-      </div>
-      <VerticalGraph data={data} />
+      {allHoldings.length > 0 && (
+        <>
+          <div className="row">
+            <div className="col">
+              <h5>{formatMoney(totalInvestment)}</h5>
+              <p>Total investment</p>
+            </div>
+            <div className="col">
+              <h5>{formatMoney(currentValue)}</h5>
+              <p>Current value</p>
+            </div>
+            <div className="col">
+              <h5>
+                {formatMoney(profitLoss)} ({profitLossPercent >= 0 ? "+" : ""}
+                {profitLossPercent.toFixed(2)}%)
+              </h5>
+              <p>P&L</p>
+            </div>
+          </div>
+          <VerticalGraph data={data} />
+        </>
+      )}
     </>
   );
 };
