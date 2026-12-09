@@ -12,6 +12,8 @@ const UserSchema = new Schema(
       trim: true,
     },
     mobile: { type: String, required: true, trim: true },
+    // Simulated cash available for trading. New users start with ₹1,00,000.
+    balance: { type: Number, default: 100000, min: 0 },
   },
   { timestamps: true }
 );

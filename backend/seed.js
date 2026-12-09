@@ -4,6 +4,7 @@ const mongoose = require("mongoose");
 
 const { HoldingsModel } = require("./model/HoldingsModel");
 const { PositionsModel } = require("./model/PositionsModel");
+const { UserModel } = require("./model/UserModel");
 
 const holdings = [
   { name: "BHARTIARTL", qty: 2, avg: 538.05, price: 541.15, net: "+0.58%", day: "+2.99%" },
@@ -52,21 +53,24 @@ const run = async () => {
 
   await mongoose.connect(process.env.MONGO_URL);
 
-  // Upsert by name so the demo holdings are always present without creating
-  // duplicates, and so previously saved rows pick up new schema fields.
-  const holdingsResult = await HoldingsModel.bulkWrite(
-    holdings.map((holding) => ({
-      updateOne: {
-        filter: { name: holding.name },
-        update: { $set: holding },
-        upsert: true,
-      },
-    }))
-  );
+  // Holdings are owned by a user now, so demo rows are only created for one
+  // account (SEED_USER_EMAIL, or the first registered user). New accounts
+  // start with an empty portfolio.
+  const seedEmail = (process.env.SEED_USER_EMAIL || "").trim().toLowerCase();
+  const user = seedEmail
+    ? await UserModel.findOne({ email: seedEmail })
+    : await UserModel.findOne({}).sort({ createdAt: 1 });
 
-  console.log(
-    `Holdings seeded: ${holdingsResult.upsertedCount} added, ${holdingsResult.modifiedCount} updated.`
-  );
+  if (!user) {
+    console.log("No user found. Sign up first, then run npm run seed.");
+  } else if ((await HoldingsModel.countDocuments({ userId: user._id })) === 0) {
+    await HoldingsModel.insertMany(
+      holdings.map((holding) => ({ ...holding, userId: user._id }))
+    );
+    console.log(`Seeded ${holdings.length} holdings for ${user.email}.`);
+  } else {
+    console.log(`Holdings already exist for ${user.email}, skipping.`);
+  }
 
   if ((await PositionsModel.countDocuments()) === 0) {
     await PositionsModel.insertMany(positions);

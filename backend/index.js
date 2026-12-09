@@ -13,6 +13,7 @@ const { HoldingsModel } = require("./model/HoldingsModel");
 const { PositionsModel } = require("./model/PositionsModel");
 const { OrdersModel } = require("./model/OrdersModel");
 const { UserModel } = require("./model/UserModel");
+const { executeTrade } = require("./services/trading");
 
 const PORT = process.env.PORT || 3002;
 const uri = process.env.MONGO_URL;
@@ -84,8 +85,18 @@ const publicUser = (user) => ({
   fullName: user.fullName,
   email: user.email,
   mobile: user.mobile,
+  balance: Number(
+    (typeof user.balance === "number" ? user.balance : 0).toFixed(2)
+  ),
   createdAt: user.createdAt,
 });
+
+const requireAuth = (req, res, next) => {
+  if (!req.user) {
+    return res.status(401).json({ error: "Please log in to continue." });
+  }
+  next();
+};
 
 // app.get("/addHoldings", async (req, res) => {
 //   let tempHoldings = [
@@ -367,46 +378,101 @@ app.post("/logout", (req, res, next) => {
 
 app.get(
   "/allHoldings",
+  requireAuth,
   asyncHandler(async (req, res) => {
-    const allHoldings = await HoldingsModel.find({});
+    // Only ever return the signed-in user's rows.
+    const allHoldings = await HoldingsModel.find({ userId: req.user._id }).sort({
+      name: 1,
+    });
     res.json(allHoldings);
   })
 );
 
 app.get(
   "/allPositions",
+  requireAuth,
   asyncHandler(async (req, res) => {
     const allPositions = await PositionsModel.find({});
     res.json(allPositions);
   })
 );
 
-app.post(
-  "/newOrder",
+app.get(
+  "/orders",
+  requireAuth,
   asyncHandler(async (req, res) => {
-    const { name, qty, price, mode } = req.body;
+    const orders = await OrdersModel.find({ userId: req.user._id })
+      .sort({ createdAt: -1 })
+      .limit(100);
+    res.json(orders);
+  })
+);
 
-    if (!name || !mode || Number(qty) <= 0 || Number(price) <= 0) {
-      return res.status(400).json({
-        error: "name, mode, a positive qty and a positive price are required.",
-      });
-    }
-
-    const newOrder = await OrdersModel.create({
-      name,
-      qty: Number(qty),
-      price: Number(price),
-      mode,
+const handleTrade = (side) =>
+  asyncHandler(async (req, res) => {
+    const { name, qty, requestId } = req.body;
+    const result = await executeTrade({
+      user: req.user,
+      symbol: name,
+      qty,
+      side,
+      requestId,
     });
 
-    res.status(201).json({ message: "Order saved!", order: newOrder });
+    res.status(result.duplicate ? 200 : 201).json({
+      message: result.duplicate
+        ? "This order was already processed."
+        : `${side === "BUY" ? "Bought" : "Sold"} ${Number(
+            result.order.qty
+          )} ${result.order.name} at ₹${result.order.price}.`,
+      duplicate: result.duplicate,
+      order: result.order,
+      balance: result.balance,
+      holding: result.holding,
+    });
+  });
+
+app.post("/trade/buy", requireAuth, handleTrade("BUY"));
+app.post("/trade/sell", requireAuth, handleTrade("SELL"));
+
+// Kept for backwards compatibility with the old dashboard; it now runs the
+// same validated trading logic instead of only inserting a log row.
+app.post(
+  "/newOrder",
+  requireAuth,
+  asyncHandler(async (req, res) => {
+    const side = String(req.body.mode || "").toUpperCase();
+    if (side !== "BUY" && side !== "SELL") {
+      return res.status(400).json({ error: "mode must be BUY or SELL." });
+    }
+
+    const result = await executeTrade({
+      user: req.user,
+      symbol: req.body.name,
+      qty: req.body.qty,
+      side,
+      requestId: req.body.requestId,
+    });
+
+    res.status(result.duplicate ? 200 : 201).json({
+      message: "Order saved!",
+      duplicate: result.duplicate,
+      order: result.order,
+      balance: result.balance,
+      holding: result.holding,
+    });
   })
 );
 
 // Central error handler (must be registered after all routes).
 app.use((err, req, res, next) => {
-  console.error("Request failed:", err.message);
-  res.status(500).json({ error: "Something went wrong on the server." });
+  const status = err.status || 500;
+  if (status >= 500) {
+    console.error("Request failed:", err.message);
+  }
+  res.status(status).json({
+    error: status >= 500 ? "Something went wrong on the server." : err.message,
+  });
 });
 
 const startServer = async () => {
