@@ -79,6 +79,42 @@ menu.
 `CORS_ORIGINS` (defaults to `http://localhost:3000,http://localhost:3001`); see
 `backend/.env.example`.
 
+## Portfolios and simulated trading
+
+- Every holding row has a `userId`, so a user can only ever read or trade their
+  own portfolio. All portfolio/trading routes require a signed-in session and
+  ignore any user id sent by the client.
+- New accounts start with **₹1,00,000** virtual cash and an empty portfolio.
+- The dashboard opens in a new tab after login using the existing session
+  cookie — no token is passed in the URL.
+- Orders are executed at the server-side simulated price from
+  `backend/data/stocks.js`; the browser price is display-only.
+- Buys/sells update the balance and holdings atomically (MongoDB transactions
+  on Atlas, with a safe fallback for standalone local MongoDB).
+- A client-generated `requestId` makes retries and double clicks idempotent.
+
+| Method | Route             | Purpose                                        |
+| ------ | ----------------- | ---------------------------------------------- |
+| GET    | `/allHoldings`    | Holdings of the signed-in user                 |
+| GET    | `/orders`         | Transaction history of the signed-in user      |
+| POST   | `/trade/buy`      | `name`, `qty`, `requestId` → buy at market price |
+| POST   | `/trade/sell`     | `name`, `qty`, `requestId` → sell owned shares   |
+| POST   | `/newOrder`       | Backwards-compatible alias for buy/sell        |
+
+If you are upgrading a database created before portfolios were owned by users,
+run the one-off migration once (it assigns a starting balance and any legacy
+rows that can be attributed safely):
+
+```bash
+npm run migrate
+```
+
+To give one account the demo portfolio (new accounts stay empty):
+
+```bash
+SEED_USER_EMAIL=you@example.com npm run seed
+```
+
 ## Fixes applied
 
 - Imported **Bootstrap 5** and **Font Awesome** — the whole landing page uses
@@ -102,6 +138,8 @@ menu.
 - Added real authentication: `/signup` and `/login` now store users in MongoDB
   with hashed passwords and a session cookie, and the dashboard shows the
   signed-in user.
+- Made holdings user-specific and added simulated buy/sell trading with virtual
+  balance, transaction history and duplicate-request protection.
 
 ## Security note
 
