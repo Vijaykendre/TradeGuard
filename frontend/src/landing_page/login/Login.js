@@ -18,6 +18,13 @@ function Login() {
 
   const handleSubmit = async (event) => {
     event.preventDefault();
+    if (submitting) return;
+
+    // Open the tab during the submit gesture. A window.open() that runs after
+    // `await` is usually blocked by popup blockers. The tab stays on
+    // about:blank and only gets the dashboard URL once login succeeds.
+    const dashboardTab = window.open("about:blank", "_blank");
+
     setSubmitting(true);
     setStatus({ type: "", message: "" });
 
@@ -38,10 +45,20 @@ function Login() {
       setUser(data.user);
       setStatus({
         type: "success",
-        message: `Welcome back, ${data.user.fullName}!`,
+        message: `Welcome back, ${data.user.fullName}! Your dashboard opened in a new tab.`,
       });
       setForm({ email: "", password: "" });
+
+      // The session cookie is already set by the API response, so the new tab
+      // authenticates normally — no credentials are passed through the URL.
+      if (dashboardTab) {
+        dashboardTab.opener = null;
+        dashboardTab.location.replace(DASHBOARD_URL);
+      }
     } catch (error) {
+      if (dashboardTab) {
+        dashboardTab.close();
+      }
       setStatus({
         type: "danger",
         message:
